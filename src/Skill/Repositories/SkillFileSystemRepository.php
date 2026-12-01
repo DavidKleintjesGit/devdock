@@ -11,6 +11,8 @@ use Src\Project\Objects\ProjectEntityCollection;
 use Src\Skill\Contracts\SkillFileSystemRepositoryContract;
 use Src\Skill\Enums\SkillScopeEnum;
 use Src\Skill\Objects\SkillEntity;
+use Src\Skill\Objects\SkillFileEntity;
+use Src\Skill\Objects\SkillFileEntityCollection;
 use Src\Skill\Objects\SkillObject;
 use Src\Skill\Objects\SkillObjectCollection;
 
@@ -30,6 +32,36 @@ class SkillFileSystemRepository implements SkillFileSystemRepositoryContract
 	public function getContents(SkillEntity $skillEntity): ?string
 	{
 		return is_file($skillEntity->path) ? (string) file_get_contents($skillEntity->path) : null;
+	}
+
+	public function getFiles(SkillEntity $skillEntity): SkillFileEntityCollection
+	{
+		$folder = dirname($skillEntity->path);
+
+		if (! is_dir($folder)) {
+			return SkillFileEntityCollection::fromArray([]);
+		}
+
+		$skillFileEntities = [];
+
+		foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($folder, FilesystemIterator::SKIP_DOTS)) as $fileInfo) {
+			$path = str_replace(DIRECTORY_SEPARATOR, '/', substr($fileInfo->getPathname(), strlen($folder) + 1));
+
+			if ($path === 'SKILL.md' || ! $fileInfo->isFile()) {
+				continue;
+			}
+
+			$contents = (string) file_get_contents($fileInfo->getPathname());
+
+			$skillFileEntities[$path] = new SkillFileEntity(
+				path: $path,
+				contents: $this->isText($contents) ? $contents : null,
+			);
+		}
+
+		ksort($skillFileEntities, SORT_NATURAL | SORT_FLAG_CASE);
+
+		return SkillFileEntityCollection::fromArray(array_values($skillFileEntities));
 	}
 
 	public function fileCountInPlace(SkillEntity $skillEntity, string $projectPath): int
@@ -217,6 +249,15 @@ class SkillFileSystemRepository implements SkillFileSystemRepositoryContract
 		$matter[$key] = $this->joined($matter[$key] ?? null, $folded);
 
 		return array_filter(array_intersect_key($matter, array_flip(['name', 'description'])));
+	}
+
+	/**
+	 * Text holds no null byte and is valid UTF-8; an image or an archive fails
+	 * on one of the two.
+	 */
+	private function isText(string $contents): bool
+	{
+		return ! str_contains($contents, "\0") && mb_check_encoding($contents, 'UTF-8');
 	}
 
 	private function joined(?string $value, array $folded): ?string

@@ -25,9 +25,11 @@ use Src\Skill\Actions\CopySkillToProjectAction;
 use Src\Skill\Actions\CountSkillFilesInPlaceAction;
 use Src\Skill\Actions\CreateSkillAction;
 use Src\Skill\Actions\GetSkillContentsAction;
+use Src\Skill\Actions\GetSkillFilesAction;
 use Src\Skill\Actions\GetSkillsAction;
 use Src\Skill\Enums\SkillScopeEnum;
 use Src\Skill\Objects\SkillEntity;
+use Src\Skill\Objects\SkillFileEntity;
 
 class Skills extends Component
 {
@@ -413,6 +415,7 @@ class Skills extends Component
 		$all = collect(GetSkillsAction::execute());
 		$libraryEntities = collect(GetLibrariesAction::execute());
 		$skillEntity = $this->openSkillEntity($all);
+		$skillFileEntities = $skillEntity === null ? null : GetSkillFilesAction::execute($skillEntity->skillId);
 		$versions = $this->versionsAcrossProjects($all);
 		$perProject = $all->filter(fn (SkillEntity $item) => $item->scope === SkillScopeEnum::PROJECT)->countBy('project');
 
@@ -434,6 +437,13 @@ class Skills extends Component
 			'skillDrawer' => $skillEntity === null ? null : [
 				'skill' => $skillEntity,
 				'body' => resolve(RenderMarkdown::class)->toHtml((string) GetSkillContentsAction::execute($skillEntity->skillId)),
+				'files' => $skillFileEntities,
+				'fileBodies' => $skillFileEntities
+					->filter(fn (SkillFileEntity $skillFileEntity) => $skillFileEntity->isMarkdown() && ! $skillFileEntity->isBinary())
+					->mapWithKeys(fn (SkillFileEntity $skillFileEntity) => [$skillFileEntity->path => resolve(RenderMarkdown::class)->toHtml((string) $skillFileEntity->contents)])
+					->all(),
+				// SKILL.md counts along with the files next to it
+				'fileCount' => $skillFileEntities->count() + 1,
 				'isFavorite' => collect(resolve(LibraryRepositoryContract::class)->getFavorites(LibraryItemKindEnum::SKILL))
 					->contains(fn (array $favorite) => $favorite['project'] === $skillEntity->project && $favorite['path'] === $skillEntity->name),
 				'projectsToCopyTo' => GetProjectsAction::execute()->pluck('name')->reject(fn (string $name) => $name === $skillEntity->project)->sort()->values(),

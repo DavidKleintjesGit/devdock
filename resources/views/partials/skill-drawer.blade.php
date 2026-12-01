@@ -56,10 +56,23 @@
 			<h3 class="eyebrow">{{ __('Inhoud') }}</h3>
 			<div class="md">{!! $body !!}</div>
 		</section>
+
+		@foreach ($files as $skillFileEntity)
+			<section class="dsec" wire:key="skill-file-{{ $skillFileEntity->path }}">
+				<h3 class="eyebrow mono">{{ $skillFileEntity->path }}</h3>
+				@if ($skillFileEntity->isBinary())
+					<p class="hint">{{ __('Geen tekst; alleen de naam wordt getoond.') }}</p>
+				@elseif ($skillFileEntity->isMarkdown())
+					<div class="md">{!! $fileBodies[$skillFileEntity->path] !!}</div>
+				@else
+					<pre class="code-block" style="white-space:pre-wrap">{{ $skillFileEntity->contents }}</pre>
+				@endif
+			</section>
+		@endforeach
 	</div>
 
 	<div class="dfoot">
-		<span class="hint">{{ trans_choice(':count regel · gelezen van schijf|:count regels · gelezen van schijf', $skill->lines, ['count' => $skill->lines]) }}</span>
+		<span class="hint">{{ trans_choice(':count regel · gelezen van schijf|:count regels · gelezen van schijf', $skill->lines, ['count' => $skill->lines]) }} · {{ trans_choice(':count bestand in de map|:count bestanden in de map', $fileCount, ['count' => $fileCount]) }}</span>
 		@if ($skill->isEditable())
 			<button class="btn" type="button" wire:click="startCopy">{{ __('Overnemen') }}</button>
 		@endif

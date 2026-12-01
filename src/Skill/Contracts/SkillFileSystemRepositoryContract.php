@@ -6,6 +6,7 @@ namespace Src\Skill\Contracts;
 
 use Src\Project\Objects\ProjectEntityCollection;
 use Src\Skill\Objects\SkillEntity;
+use Src\Skill\Objects\SkillFileEntityCollection;
 use Src\Skill\Objects\SkillObjectCollection;
 
 interface SkillFileSystemRepositoryContract
@@ -17,6 +18,12 @@ interface SkillFileSystemRepositoryContract
 	public function getAll(ProjectEntityCollection $projectEntities): SkillObjectCollection;
 
 	public function getContents(SkillEntity $skillEntity): ?string;
+
+	/**
+	 * Every file in the folder of the skill except SKILL.md itself, also in
+	 * the folders below it, sorted by path.
+	 */
+	public function getFiles(SkillEntity $skillEntity): SkillFileEntityCollection;
 
 	/**
 	 * How many files already stand where the skill would go; zero means nothing
