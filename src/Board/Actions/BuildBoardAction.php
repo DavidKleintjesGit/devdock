@@ -390,14 +390,22 @@ class BuildBoardAction extends Command
 		);
 
 		$standing = $column->canStall() ? $this->standingFor($project, $branch) : null;
+		// a pull request merges the branch on origin, so that one decides its clash
+		$conflictedFiles = $column === BoardColumnEnum::PULL_REQUEST ? ($standing?->pushedConflictedFiles ?? []) : ($standing?->conflictedFiles ?? []);
 
 		// a clash with the main line blocks the merge, so it outweighs every other turn but work under way
-		if ($standing?->hasConflict() && $column !== BoardColumnEnum::BUILDING && $status !== CardStatusEnum::BUSY) {
-			[$status, $statusText] = [CardStatusEnum::CONFLICT, trans_choice(
-				'Conflict in :count bestand|Conflict in :count bestanden',
-				count($standing->conflictedFiles),
-				['count' => count($standing->conflictedFiles)],
-			)];
+		if ($conflictedFiles !== [] && $column !== BoardColumnEnum::BUILDING && $status !== CardStatusEnum::BUSY) {
+			[$status, $statusText] = [CardStatusEnum::CONFLICT, $column === BoardColumnEnum::PULL_REQUEST && $standing->isSolvedOnlyHere()
+				? trans_choice(
+					'Conflict in :count bestand op de PR · lokaal opgelost, nog niet gepusht|Conflict in :count bestanden op de PR · lokaal opgelost, nog niet gepusht',
+					count($conflictedFiles),
+					['count' => count($conflictedFiles)],
+				)
+				: trans_choice(
+					'Conflict in :count bestand|Conflict in :count bestanden',
+					count($conflictedFiles),
+					['count' => count($conflictedFiles)],
+				)];
 		}
 
 		return new CardObject(
@@ -428,7 +436,7 @@ class BuildBoardAction extends Command
 			hasWaitingWork: $worktreeEntity?->holdsWork() ?? false,
 			activePullRequest: $this->activePullRequest($taskEntity, $pullRequestEntities),
 			agent: $agent,
-			conflictedFiles: $standing?->conflictedFiles ?? [],
+			conflictedFiles: $conflictedFiles,
 			copyPlace: $column->canStall() ? $this->copyPlaceFor($project, $branch, $worktreeEntity) : null,
 			agentActiveAt: $this->agentActiveAt($promptRunEntity),
 			unreadPerSource: $this->unreadPerSource($key, $pullRequestEntities),

@@ -171,6 +171,7 @@
     "Bitbucket kan de pull request zo niet mergen.": "Bitbucket cannot merge the pull request like this.",
     "Conflict": "Conflict",
     "Conflict in :count bestand|Conflict in :count bestanden": "Conflict in :count file|Conflict in :count files",
+    "Conflict in :count bestand op de PR · lokaal opgelost, nog niet gepusht|Conflict in :count bestanden op de PR · lokaal opgelost, nog niet gepusht": "Conflict in :count file on the PR · solved here, not pushed yet|Conflict in :count files on the PR · solved here, not pushed yet",
     "Conflict met :main in :count bestand|Conflict met :main in :count bestanden": "Conflict with :main in :count file|Conflict with :main in :count files",
     "De agent stelt een vraag": "The agent asks a question",
     "De agent, de lenzen en de tests werken pas los van jouw werk in een eigen werkkopie.": "The agent, the lenses and the tests only work apart from your work in a working copy of their own.",

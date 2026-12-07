@@ -68,23 +68,28 @@ class BranchStandingRepository implements BranchStandingRepositoryContract
 
 		// the local branch holds what a working copy committed; origin is the fallback
 		$branchShas = [];
+		$pushedShas = [];
 		$targetShas = [];
 
 		foreach ($cold as $branch) {
-			$branchShas[$branch] = $shas['refs/heads/' . $branch] ?? $shas['refs/remotes/origin/' . $branch] ?? null;
+			$pushedShas[$branch] = $shas['refs/remotes/origin/' . $branch] ?? null;
+			$branchShas[$branch] = $shas['refs/heads/' . $branch] ?? $pushedShas[$branch];
 			$targetShas[$branch] = $shas['refs/remotes/origin/' . $targets[$branch]] ?? null;
 		}
 
-		// the same two commits always give the same answer, so only a moved branch or target is read again
+		// the same two commits always give the same answer, so only a moved branch or target is read again;
+		// the branch on origin is read too, since a pull request merges that one until a local rebase is pushed
 		$unread = [];
 
 		foreach ($cold as $branch) {
-			if ($branchShas[$branch] !== null && $targetShas[$branch] !== null && ! Cache::has($this->resultKey($targetShas[$branch], $branchShas[$branch]))) {
-				$unread[$targetShas[$branch] . '|' . $branchShas[$branch]] = [
-					'target' => $targetShas[$branch],
-					'branch' => $branchShas[$branch],
-					'forkPoint' => $this->ownBase($repositoryPath, $branch, $targets[$branch], $branchShas[$branch]),
-				];
+			foreach (array_unique(array_filter([$branchShas[$branch], $pushedShas[$branch]])) as $sha) {
+				if ($targetShas[$branch] !== null && ! Cache::has($this->resultKey($targetShas[$branch], $sha))) {
+					$unread[$targetShas[$branch] . '|' . $sha] = [
+						'target' => $targetShas[$branch],
+						'branch' => $sha,
+						'forkPoint' => $this->ownBase($repositoryPath, $branch, $targets[$branch], $sha),
+					];
+				}
 			}
 		}
 
@@ -96,8 +101,14 @@ class BranchStandingRepository implements BranchStandingRepositoryContract
 			$result = $targetShas[$branch] === null || $branchShas[$branch] === null
 				? ['behind' => 0, 'conflicted_files' => []]
 				: (array) Cache::get($this->resultKey($targetShas[$branch], $branchShas[$branch]), ['behind' => 0, 'conflicted_files' => []]);
+			$pushed = $targetShas[$branch] === null || $pushedShas[$branch] === null
+				? []
+				: (array) Cache::get($this->resultKey($targetShas[$branch], $pushedShas[$branch]), []);
 
-			Cache::put($this->key($repositoryPath, $branch), $result + ['target_branch' => $targets[$branch]], $seconds);
+			Cache::put($this->key($repositoryPath, $branch), $result + [
+				'pushed_conflicted_files' => $pushed['conflicted_files'] ?? [],
+				'target_branch' => $targets[$branch],
+			], $seconds);
 		}
 	}
 
