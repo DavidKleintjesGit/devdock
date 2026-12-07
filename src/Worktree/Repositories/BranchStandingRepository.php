@@ -77,17 +77,26 @@ class BranchStandingRepository implements BranchStandingRepositoryContract
 			$targetShas[$branch] = $shas['refs/remotes/origin/' . $targets[$branch]] ?? null;
 		}
 
-		// the same two commits always give the same answer, so only a moved branch or target is read again;
-		// the branch on origin is read too, since a pull request merges that one until a local rebase is pushed
+		// the same two commits from the same fork point always give the same answer, so only a moved branch, target
+		// or fork point is read again; the branch on origin is read too, since a pull request merges that one until a
+		// local rebase is pushed
 		$unread = [];
+		$resultKeys = [];
 
 		foreach ($cold as $branch) {
 			foreach (array_unique(array_filter([$branchShas[$branch], $pushedShas[$branch]])) as $sha) {
-				if ($targetShas[$branch] !== null && ! Cache::has($this->resultKey($targetShas[$branch], $sha))) {
-					$unread[$targetShas[$branch] . '|' . $sha] = [
+				if ($targetShas[$branch] === null) {
+					continue;
+				}
+
+				$forkPoint = $this->ownBase($repositoryPath, $branch, $targets[$branch], $sha);
+				$resultKeys[$branch][$sha] = $this->resultKey($targetShas[$branch], $sha, $forkPoint);
+
+				if (! Cache::has($resultKeys[$branch][$sha])) {
+					$unread[$resultKeys[$branch][$sha]] = [
 						'target' => $targetShas[$branch],
 						'branch' => $sha,
-						'forkPoint' => $this->ownBase($repositoryPath, $branch, $targets[$branch], $sha),
+						'forkPoint' => $forkPoint,
 					];
 				}
 			}
@@ -98,12 +107,12 @@ class BranchStandingRepository implements BranchStandingRepositoryContract
 		}
 
 		foreach ($cold as $branch) {
-			$result = $targetShas[$branch] === null || $branchShas[$branch] === null
+			$branchKey = $resultKeys[$branch][$branchShas[$branch]] ?? null;
+			$pushedKey = $resultKeys[$branch][$pushedShas[$branch]] ?? null;
+			$result = $branchKey === null
 				? ['behind' => 0, 'conflicted_files' => []]
-				: (array) Cache::get($this->resultKey($targetShas[$branch], $branchShas[$branch]), ['behind' => 0, 'conflicted_files' => []]);
-			$pushed = $targetShas[$branch] === null || $pushedShas[$branch] === null
-				? []
-				: (array) Cache::get($this->resultKey($targetShas[$branch], $pushedShas[$branch]), []);
+				: (array) Cache::get($branchKey, ['behind' => 0, 'conflicted_files' => []]);
+			$pushed = $pushedKey === null ? [] : (array) Cache::get($pushedKey, []);
 
 			Cache::put($this->key($repositoryPath, $branch), $result + [
 				'pushed_conflicted_files' => $pushed['conflicted_files'] ?? [],
@@ -134,7 +143,7 @@ class BranchStandingRepository implements BranchStandingRepositoryContract
 			$behind = $results['behind-' . $index];
 			$merged = $results['merge-' . $index];
 
-			Cache::put($this->resultKey($pair['target'], $pair['branch']), [
+			Cache::put($this->resultKey($pair['target'], $pair['branch'], $pair['forkPoint']), [
 				'behind' => $behind->successful() ? (int) trim($behind->output()) : 0,
 				// exit code 1 is a conflict: the first line is the tree, the rest the clashing files
 				'conflicted_files' => $merged->exitCode() === 1
@@ -179,13 +188,17 @@ class BranchStandingRepository implements BranchStandingRepositoryContract
 	 * Where the own work of a branch begins: the stand of its target that
 	 * WorktreeRepository remembered while the branch held it, else the old tip of
 	 * the target as git's reflog knows it, or null to let git take the common
-	 * ancestor.
+	 * ancestor. A remembered stand the target on origin still holds is an older
+	 * point of that same line; after a rebase onto its newer tip the commits in
+	 * between belong to the target.
 	 */
 	private function ownBase(string $repositoryPath, string $branch, string $target, string $branchSha): ?string
 	{
 		$remembered = trim(LocalCommand::run($repositoryPath, ['git', 'config', '--get', 'branch.' . $branch . '.devdock-base'])->output());
 
-		if ($remembered !== '' && LocalCommand::run($repositoryPath, ['git', 'merge-base', '--is-ancestor', $remembered, $branchSha])->successful()) {
+		if ($remembered !== ''
+			&& LocalCommand::run($repositoryPath, ['git', 'merge-base', '--is-ancestor', $remembered, $branchSha])->successful()
+			&& ! LocalCommand::run($repositoryPath, ['git', 'merge-base', '--is-ancestor', $remembered, 'refs/remotes/origin/' . $target])->successful()) {
 			return $remembered;
 		}
 
@@ -260,10 +273,10 @@ class BranchStandingRepository implements BranchStandingRepositoryContract
 		return $shas;
 	}
 
-	private function resultKey(string $targetSha, string $branchSha): string
+	private function resultKey(string $targetSha, string $branchSha, ?string $forkPoint): string
 	{
-		// names how the answer was read, so an answer read another way is never taken for it
-		return 'branch.standing.result.fork.' . $targetSha . '.' . $branchSha;
+		// names how the answer was read, so an answer read from another fork point is never taken for it
+		return 'branch.standing.result.from.' . ($forkPoint ?? 'ancestor') . '.' . $targetSha . '.' . $branchSha;
 	}
 
 	/**
