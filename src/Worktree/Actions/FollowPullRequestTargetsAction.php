@@ -20,7 +20,8 @@ use Src\Worktree\Policies\TargetBranchPolicy;
  * Marks for every working copy the branch its open pull request merges into,
  * so behind, conflicts, rebase and the code reader compare against that
  * branch. A working copy without an open pull request keeps a target chosen
- * by hand, or goes back to the main line. Returns how many working copies
+ * by hand, or goes back to the main line. A pull request without a working
+ * copy gets its target marked as well, for the board. Returns how many working copies
  * changed target.
  *
  * @method static int execute()
@@ -41,6 +42,7 @@ class FollowPullRequestTargetsAction extends Command
 			]);
 
 		$changedWorkingCopies = 0;
+		$followedBranches = [];
 
 		foreach (GetWorktreesAction::execute() as $worktreeEntity) {
 			$projectEntity = $projectsByName->get($worktreeEntity->project);
@@ -50,6 +52,7 @@ class FollowPullRequestTargetsAction extends Command
 				continue;
 			}
 
+			$followedBranches[$slug . '|' . $worktreeEntity->branch] = true;
 			$pullRequestTarget = $targetsBySource->get($slug . '|' . $worktreeEntity->branch);
 			$targetSource = resolve(TargetBranchPolicy::class)->decide(new TargetFactsObject(
 				pullRequestTarget: $pullRequestTarget,
@@ -63,6 +66,22 @@ class FollowPullRequestTargetsAction extends Command
 			}
 
 			$worktreeRepository->rememberBase($projectEntity->path, $worktreeEntity->branch);
+		}
+
+		// a pull request without a working copy still shows on the board, where its conflicts are judged against this target
+		$projectsBySlug = $projectsByName->keyBy(fn (ProjectEntity $projectEntity): string => (string) $projectEntity->repositorySlug());
+
+		foreach ($targetsBySource as $source => $pullRequestTarget) {
+			[$slug, $branch] = explode('|', (string) $source, 2);
+			$projectEntity = $projectsBySlug->get($slug);
+
+			if (isset($followedBranches[$source]) || $projectEntity === null || ! is_dir($projectEntity->path)) {
+				continue;
+			}
+
+			if ($worktreeRepository->setTargetBranch($projectEntity->path, $branch, $pullRequestTarget)) {
+				$branchStandingRepository->forget($projectEntity->path, $branch);
+			}
 		}
 
 		return $changedWorkingCopies;
